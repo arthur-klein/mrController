@@ -9,9 +9,12 @@ if (Test-Path -LiteralPath $folder) {
     }
 }
 $running = @(Get-Process -Name mrController -ErrorAction SilentlyContinue | Where-Object Path -eq $app)
-foreach ($process in $running | Where-Object MainWindowHandle -ne ([IntPtr]::Zero)) {
-    if (-not $process.CloseMainWindow()) {
-        throw 'Feche a janela do mrController antes de continuar.'
+if ($running.Count -gt 0) {
+    $exitRequest = Start-Process -FilePath $app -ArgumentList '--sair' -Wait -PassThru
+    if ($exitRequest.ExitCode -ne 0) {
+        foreach ($process in $running | Where-Object MainWindowHandle -ne ([IntPtr]::Zero)) {
+            if (-not $process.CloseMainWindow()) { throw 'Feche o mrController antes de continuar.' }
+        }
     }
 }
 foreach ($process in $running) {
@@ -60,7 +63,7 @@ if ($Remove) {
         Remove-ItemProperty -LiteralPath $run -Name mrController
     }
     if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link }
-    foreach ($name in 'mrController.exe','Como usar.txt') {
+    foreach ($name in 'mrController.exe','SDL3.dll','Como usar.txt') {
         $path = Join-Path $folder $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
     }
@@ -69,13 +72,13 @@ if ($Remove) {
 }
 
 New-Item -ItemType Directory -Path $folder -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $media 'mrController.exe'),(Join-Path $media 'Como usar.txt') -Destination $folder -Force
+Copy-Item -LiteralPath (Join-Path $media 'mrController.exe'),(Join-Path $media 'SDL3.dll'),(Join-Path $media 'Como usar.txt') -Destination $folder -Force
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($link)
 $shortcut.TargetPath = $app
 $shortcut.WorkingDirectory = $folder
 $shortcut.IconLocation = "$app,0"
-$shortcut.Description = 'Correção dos gatilhos do 8BitDo Ultimate C 2.4G'
+$shortcut.Description = 'Correção de gatilhos de controles'
 $shortcut.Save()
 if ($EnableStartup) {
     New-Item -Path $run -Force | Out-Null

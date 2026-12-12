@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Threading;
+using Forms = System.Windows.Forms;
+using TrayIcon = System.Drawing.Icon;
 
 namespace MrController;
 
@@ -15,6 +17,12 @@ public partial class MainWindow : Window
     private bool stopped;
     private Reading? lastReading;
     private bool syncStartup;
+    private bool syncLimits;
+    private bool exiting;
+    private string? calibrationKey;
+    private readonly Forms.NotifyIcon tray;
+    private readonly Forms.ContextMenuStrip trayMenu;
+    private readonly TrayIcon? trayIcon;
 
     public MainWindow()
     {
@@ -29,6 +37,14 @@ public partial class MainWindow : Window
         refresh.Tick += (_, _) => Refresh();
         save = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         save.Tick += (_, _) => SaveSettings();
+        trayMenu = new Forms.ContextMenuStrip();
+        trayMenu.Items.Add("Abrir mrController", null, (_, _) => RestoreWindow());
+        trayMenu.Items.Add("Sair", null, (_, _) => Exit());
+        trayIcon = TrayIcon.ExtractAssociatedIcon(Environment.ProcessPath!);
+        tray = new Forms.NotifyIcon { Text = "mrController", Icon = trayIcon, ContextMenuStrip = trayMenu };
+        tray.DoubleClick += (_, _) => RestoreWindow();
+        TrayCheckBox.IsChecked = settings.KeepInTray;
+        tray.Visible = settings.KeepInTray;
         Refresh();
         refresh.Start();
     }
@@ -71,7 +87,9 @@ public partial class MainWindow : Window
 
     private void LimitChanged()
     {
-        settings = settings with { LeftLimit = LeftTriggerView.Limit, RightLimit = RightTriggerView.Limit };
+        if (syncLimits)
+            return;
+        settings = settings.ChangeLimits(calibrationKey, new TriggerLimits(LeftTriggerView.Limit, RightTriggerView.Limit));
         bridge.Update(settings);
         save.Stop();
         save.Start();
@@ -83,6 +101,16 @@ public partial class MainWindow : Window
         if (state == lastReading)
             return;
         lastReading = state;
+        if (calibrationKey != state.CalibrationKey)
+        {
+            calibrationKey = state.CalibrationKey;
+            var limits = settings.For(calibrationKey);
+            syncLimits = true;
+            LeftTriggerView.Limit = limits.Left;
+            RightTriggerView.Limit = limits.Right;
+            syncLimits = false;
+        }
+        ControllerName.Text = state.Controller ?? "Correção de gatilhos";
         LeftTriggerView.Display(state.Connected, state.Original.LeftTrigger, state.Output.LeftTrigger);
         RightTriggerView.Display(state.Connected, state.Original.RightTrigger, state.Output.RightTrigger);
         ToggleButton.Content = settings.Enabled ? "Desativar correção" : "Ativar correção";
@@ -103,13 +131,13 @@ public partial class MainWindow : Window
         }
         else if (!state.Connected)
         {
-            StatusTitle.Text = "Aguardando o 8BitDo";
-            StatusDetail.Text = "Ligue o controle e conecte o receptor ou cabo USB.";
+            StatusTitle.Text = "Aguardando um controle";
+            StatusDetail.Text = "Conecte um controle por USB ou Bluetooth.";
         }
         else
         {
             StatusTitle.Text = settings.Enabled ? "Ativando correção…" : "Correção desativada";
-            StatusDetail.Text = "Controle físico conectado em XInput";
+            StatusDetail.Text = "Controle físico conectado";
         }
     }
 
@@ -131,8 +159,39 @@ public partial class MainWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
+        if (!e.Cancel && settings.KeepInTray && !exiting && !stopped && tray.Icon is not null)
+        {
+            e.Cancel = true;
+            SaveSettings();
+            refresh.Stop();
+            Hide();
+            return;
+        }
         if (!e.Cancel)
             Stop();
+    }
+
+    private void TrayChanged(object sender, RoutedEventArgs e)
+    {
+        settings = settings with { KeepInTray = TrayCheckBox.IsChecked == true };
+        tray.Visible = settings.KeepInTray;
+        SaveSettings();
+    }
+
+    internal void RestoreWindow()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+        Refresh();
+        refresh.Start();
+    }
+
+    internal void Exit()
+    {
+        exiting = true;
+        Close();
     }
 
     internal void Stop()
@@ -141,6 +200,10 @@ public partial class MainWindow : Window
             return;
         stopped = true;
         refresh.Stop();
+        tray.Visible = false;
+        tray.Dispose();
+        trayMenu.Dispose();
+        trayIcon?.Dispose();
         bridge.Dispose();
         SaveSettings();
     }

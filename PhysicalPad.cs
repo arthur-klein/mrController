@@ -20,10 +20,6 @@ internal record struct PadReport(ushort Buttons, byte LeftTrigger, byte RightTri
 
 internal static class PhysicalPad
 {
-    private const ushort Vendor = 0x2DC8;
-    private const ushort Product = 0x3106;
-    private const string UsbStem = @"USB\VID_2DC8&PID_3106";
-    private const string HidStem = @"HID\VID_2DC8&PID_3106";
     private const uint BufferSmall = 0x1A;
     private static readonly DevPropKey StackKey = new(new Guid("540b947e-8b40-45bc-a8a2-6a0b894cbda2"), 14);
 
@@ -48,17 +44,10 @@ internal static class PhysicalPad
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct DevPropKey(Guid Format, uint Property);
 
-    public static int Find()
-    {
-        for (int i = 0; i < 4; i++)
-            if (IsPhysical(i))
-                return i;
-        return -1;
-    }
+    public static (ushort Vendor, ushort Product) Identify(int index) =>
+        XInputGetCapabilitiesEx(1, index, 0, out var caps) == 0 ? (caps.VendorId, caps.ProductId) : default;
 
-    public static bool IsPhysical(int index) =>
-        XInputGetCapabilitiesEx(1, index, 0, out var caps) == 0 &&
-        caps.VendorId == Vendor && caps.ProductId == Product;
+    public static bool IsPresent(string path) => CM_Locate_DevNodeW(out _, path, 0) == 0;
 
     public static bool Read(int index, out PadReport report)
     {
@@ -70,24 +59,78 @@ internal static class PhysicalPad
     public static void Vibrate(int index, int speeds) =>
         XInputSetState(index, ref speeds);
 
-    public static string[] GetCloakPaths()
+    public static string[] GetCloakPaths(ushort vendor, ushort product)
     {
+        string usbStem = $@"USB\VID_{vendor:X4}&PID_{product:X4}";
+        string hidStem = $@"HID\VID_{vendor:X4}&PID_{product:X4}";
         var ids = DeviceIds();
-        var bases = ids.Where(id => id.StartsWith(UsbStem + @"\", StringComparison.OrdinalIgnoreCase)).ToArray();
-        var hid = ids.Where(id => id.StartsWith(HidStem + "&IG_", StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (bases.Length != 1 || hid.Length == 0)
-            throw new InvalidOperationException("Conecte apenas um 8BitDo deste modelo em modo XInput.");
+        var bases = ids.Where(id => id.StartsWith(usbStem + @"\", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (bases.Length != 1 || !IsRealUsbDevice(bases[0]))
+            return [];
 
-        var required = bases.Concat(hid).ToArray();
-        foreach (string path in required)
+        var interfaces = ids.Where(id => (id.StartsWith(usbStem + "&IG_", StringComparison.OrdinalIgnoreCase) ||
+            id.StartsWith(hidStem + "&IG_", StringComparison.OrdinalIgnoreCase)) && IsPnpDescendant(id, bases[0]));
+        return [.. bases, .. interfaces];
+    }
+
+    public static string? HidInstance(string? path)
+    {
+        if (path is null || !path.StartsWith(@"\\?\HID#", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var parts = path[4..].Split('#');
+        if (parts.Length != 4 || !parts[3].StartsWith('{'))
+            return null;
+        string id = string.Join('\\', parts.Take(3));
+        return CM_Locate_DevNodeW(out _, id, 0) == 0 ? id : null;
+    }
+
+    public static string[] PathsForHid(string id)
+    {
+        var paths = new List<string> { id };
+        string parent = id;
+        bool physicalBus = false;
+        bool xinput = id.Contains("&IG_", StringComparison.OrdinalIgnoreCase);
+        string hardware = id.Split('\\')[1].Split("&IG_", StringSplitOptions.None)[0];
+        for (int depth = 0; depth < 10 && FindParent(parent) is { } next; depth++)
         {
-            if (!StackHasHidHide(path))
-                throw new InvalidOperationException(
-                    "O HidHide ainda não está no dispositivo. Reconecte o cabo ou receptor USB. Se continuar, reinicie o Windows.");
+            parent = next;
+            if (parent.StartsWith(@"ROOT\SYSTEM\", StringComparison.OrdinalIgnoreCase) ||
+                parent.Contains("VIGEM", StringComparison.OrdinalIgnoreCase))
+                return [];
+            if (parent.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase) ||
+                parent.StartsWith("BTH", StringComparison.OrdinalIgnoreCase))
+                physicalBus = true;
+            if (xinput &&
+                (parent.StartsWith(@"BTHENUM\", StringComparison.OrdinalIgnoreCase) ||
+                 parent.StartsWith(@"BTHLEDEVICE\", StringComparison.OrdinalIgnoreCase) ||
+                 (parent.StartsWith($@"USB\{hardware}\", StringComparison.OrdinalIgnoreCase) &&
+                  IsRealUsbDevice(parent))) &&
+                StackHasHidHide(parent))
+                paths.Add(parent);
         }
-        var interfaces = ids.Where(id => id.StartsWith(UsbStem + "&IG_", StringComparison.OrdinalIgnoreCase))
-            .Where(StackHasHidHide);
-        return [.. required, .. interfaces];
+        return physicalBus ? [.. paths] : [];
+    }
+
+    private static bool IsRealUsbDevice(string id) =>
+        FindParent(id)?.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase) == true;
+
+    private static bool IsPnpDescendant(string id, string ancestor)
+    {
+        for (int depth = 0; depth < 5 && FindParent(id) is { } parent; depth++)
+        {
+            if (StringComparer.OrdinalIgnoreCase.Equals(parent, ancestor))
+                return true;
+            id = parent;
+        }
+        return false;
+    }
+
+    private static string? FindParent(string id)
+    {
+        if (CM_Locate_DevNodeW(out uint node, id, 0) != 0 || CM_Get_Parent(out uint parent, node, 0) != 0)
+            return null;
+        var data = new char[200];
+        return CM_Get_Device_IDW(parent, data, (uint)data.Length, 0) == 0 ? new string(data).TrimEnd('\0') : null;
     }
 
     private static string[] DeviceIds()
@@ -108,7 +151,7 @@ internal static class PhysicalPad
         throw new InvalidOperationException("O Windows não conseguiu listar os dispositivos.");
     }
 
-    private static bool StackHasHidHide(string path)
+    public static bool StackHasHidHide(string path)
     {
         if (CM_Locate_DevNodeW(out uint node, path, 0) != 0)
             return false;
@@ -144,4 +187,10 @@ internal static class PhysicalPad
     [DllImport("cfgmgr32.dll", ExactSpelling = true)]
     private static extern uint CM_Get_DevNode_PropertyW(uint node, ref DevPropKey key, out uint propertyType,
         [Out] byte[]? buffer, ref uint length, uint flags);
+
+    [DllImport("cfgmgr32.dll", ExactSpelling = true)]
+    private static extern uint CM_Get_Parent(out uint parent, uint node, uint flags);
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint CM_Get_Device_IDW(uint node, [Out] char[] buffer, uint length, uint flags);
 }

@@ -5,8 +5,31 @@ using Microsoft.Win32;
 
 namespace MrController;
 
-internal sealed record Settings(int LeftLimit = 255, int RightLimit = 164, bool Enabled = false)
+internal sealed record TriggerLimits(int Left = 255, int Right = 255);
+
+internal sealed record Settings(int LeftLimit = 255, int RightLimit = 164, bool Enabled = false,
+    bool KeepInTray = true, Dictionary<string, TriggerLimits>? OtherControllers = null)
 {
+    internal const string OriginalController = "2DC8:3106";
+
+    public TriggerLimits For(string? controller)
+    {
+        if (controller is null or OriginalController)
+            return new TriggerLimits(LeftLimit, RightLimit);
+        return OtherControllers?.TryGetValue(controller, out var limits) == true && limits is not null
+            ? new TriggerLimits(Math.Clamp(limits.Left, 1, 255), Math.Clamp(limits.Right, 1, 255))
+            : new TriggerLimits();
+    }
+
+    public Settings ChangeLimits(string? controller, TriggerLimits limits)
+    {
+        if (controller is null or OriginalController)
+            return this with { LeftLimit = limits.Left, RightLimit = limits.Right };
+        var updated = OtherControllers is null ? new Dictionary<string, TriggerLimits>() : new(OtherControllers);
+        updated[controller] = limits;
+        return this with { OtherControllers = updated };
+    }
+
     public static Settings Load()
     {
         try

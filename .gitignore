@@ -3,3 +3,4 @@ obj/
 .vs/
 *.user
 *.pdb
+SDL3.dll

@@ -8,7 +8,7 @@ using Nefarius.ViGEm.Client.Targets;
 namespace MrController;
 
 internal sealed record Reading(bool Connected, bool Active, PadReport Original, PadReport Output,
-    string? Error = null, bool Restarting = false);
+    string? Error = null, bool Restarting = false, string? Controller = null, string? CalibrationKey = null);
 
 internal sealed class Bridge : IDisposable
 {
@@ -45,8 +45,8 @@ internal sealed class Bridge : IDisposable
     private void Poll()
     {
         using var pacing = new PollTimer(wake);
-        int index = -1;
-        long lastIdentity = 0;
+        using var sdl = new SdlGamepads();
+        GamepadInput? input = null;
         long lastTransition = -1000;
         long generation = -1;
         string? fault = null;
@@ -64,30 +64,23 @@ internal sealed class Bridge : IDisposable
                 }
                 var desired = Volatile.Read(ref settings);
                 long now = Environment.TickCount64;
-                if (index < 0)
-                {
-                    index = PhysicalPad.Find();
-                    lastIdentity = now;
-                }
+                input ??= GamepadInput.Find(sdl);
                 PadReport raw = default;
-                bool connected = index >= 0 && PhysicalPad.Read(index, out raw);
-                if (connected && now - lastIdentity >= 200)
-                {
-                    connected = PhysicalPad.IsPhysical(index);
-                    lastIdentity = now;
-                }
+                bool connected = input is not null && input.Read(out raw);
 
-                bool releaseCloak = !desired.Enabled || fault is not null;
+                bool releaseCloak = !desired.Enabled || fault is not null || (!connected && input?.RestartReceiver == false);
                 if ((releaseCloak && restorePending) || (virtualPad is not null && (!connected || releaseCloak)))
                 {
-                    StopOutput(connected ? index : -1, releaseCloak);
+                    StopOutput(connected ? input : null, releaseCloak);
                     lastSent = null;
                     lastMotors = 0;
                     lastTransition = now;
                 }
-                if (!connected && index >= 0)
+
+                if (!connected && input is not null)
                 {
-                    index = -1;
+                    input.Dispose();
+                    input = null;
                     fault = null;
                 }
 
@@ -95,18 +88,15 @@ internal sealed class Bridge : IDisposable
                 {
                     try
                     {
-                        index = StartOutput(index, raw, generation);
-                        if (!PhysicalPad.IsPhysical(index) || !PhysicalPad.Read(index, out raw))
-                            throw new InvalidOperationException("O 8BitDo saiu do modo XInput durante a ativação. Reconecte-o e tente novamente.");
+                        input = StartOutput(input!, sdl, raw, generation);
+                        if (!input.Read(out raw))
+                            throw new InvalidOperationException("O controle se desconectou durante a ativação.");
                     }
-                    catch (OperationCanceledException)
-                    {
-                        StopOutput(index);
-                    }
+                    catch (OperationCanceledException) { StopOutput(input); }
                     catch (Exception error)
                     {
                         fault = Explain(error);
-                        StopOutput(index);
+                        StopOutput(input);
                     }
                 }
 
@@ -115,7 +105,8 @@ internal sealed class Bridge : IDisposable
                 {
                     try
                     {
-                        output = raw.Scale(desired.LeftLimit, desired.RightLimit);
+                        var limits = desired.For(input!.CalibrationKey);
+                        output = raw.Scale(limits.Left, limits.Right);
                         if (lastSent != output)
                         {
                             Send(virtualPad, output);
@@ -124,14 +115,14 @@ internal sealed class Bridge : IDisposable
                         int nextMotors = Volatile.Read(ref motors);
                         if (nextMotors != lastMotors)
                         {
-                            PhysicalPad.Vibrate(index, nextMotors);
+                            input.Vibrate(nextMotors);
                             lastMotors = nextMotors;
                         }
                     }
                     catch (Exception error)
                     {
                         fault = Explain(error);
-                        StopOutput(index);
+                        StopOutput(input);
                         lastSent = null;
                         lastMotors = 0;
                         output = raw;
@@ -140,8 +131,8 @@ internal sealed class Bridge : IDisposable
 
                 bool active = virtualPad is not null;
                 if (connected != reading.Connected || active != reading.Active || raw != reading.Original ||
-                    output != reading.Output || fault != reading.Error || reading.Restarting)
-                    Volatile.Write(ref reading, new Reading(connected, active, raw, output, fault));
+                    output != reading.Output || fault != reading.Error || reading.Restarting || input?.CalibrationKey != reading.CalibrationKey)
+                    Volatile.Write(ref reading, new Reading(connected, active, raw, output, fault, Controller: input?.Name, CalibrationKey: input?.CalibrationKey));
                 pacing.Wait(virtualPad is not null ? 2 : connected ? 15 : 120);
             }
         }
@@ -151,20 +142,25 @@ internal sealed class Bridge : IDisposable
         }
         finally
         {
-            try { StopOutput(index); }
+            try { StopOutput(input); }
             catch (Exception error)
             {
                 Volatile.Write(ref reading, new Reading(false, false, default, default, Explain(error)));
             }
+            finally { input?.Dispose(); }
         }
     }
 
-    private int StartOutput(int index, PadReport raw, long generation)
+    private GamepadInput StartOutput(GamepadInput input, SdlGamepads sdl, PadReport raw, long generation)
     {
-        // Check that the bus can be opened before adding any HidHide rules.
+        string[] paths = input.Paths;
+        if (paths.Any(path => !PhysicalPad.StackHasHidHide(path)))
+            throw new InvalidOperationException("O HidHide ainda não filtra este controle. Reconecte-o ou reinicie o Windows.");
+        if (restorePending && !protectedPaths.Contains(paths[0], StringComparer.OrdinalIgnoreCase))
+            StopOutput(null);
+
         bus = new ViGEmClient();
-        string[] paths = PhysicalPad.GetCloakPaths();
-        bool needsRestart = paths.Except(protectedPaths, StringComparer.OrdinalIgnoreCase).Any();
+        bool needsRestart = input.RestartReceiver && paths.Except(protectedPaths, StringComparer.OrdinalIgnoreCase).Any();
         if (!restorePending)
         {
             restorePending = true;
@@ -175,7 +171,8 @@ internal sealed class Bridge : IDisposable
 
         if (needsRestart)
         {
-            Volatile.Write(ref reading, new Reading(true, false, raw, raw, Restarting: true));
+            Volatile.Write(ref reading, new Reading(true, false, raw, raw, Restarting: true,
+                Controller: input.Name, CalibrationKey: input.CalibrationKey));
             Guid token = CloakLease.CurrentToken;
             var restart = Task.Run(() => UsbRestart.Request(paths[0], token));
             while (!restart.IsCompleted)
@@ -184,8 +181,8 @@ internal sealed class Bridge : IDisposable
                 wake.WaitOne(45);
             }
             restart.GetAwaiter().GetResult();
-            index = FindAfterRestart(generation);
-            string[] returned = PhysicalPad.GetCloakPaths();
+            input = FindAfterRestart(sdl, generation);
+            string[] returned = input.Paths;
             if (!StringComparer.OrdinalIgnoreCase.Equals(returned[0], paths[0]))
                 throw new InvalidOperationException("O receptor mudou durante a ativação. Tente ativar novamente.");
             CloakLease.Extend(returned);
@@ -199,18 +196,17 @@ internal sealed class Bridge : IDisposable
             (feedback.LargeMotor * 257) | ((feedback.SmallMotor * 257) << 16));
         virtualPad = target;
         target.Connect();
-        return index;
+        return input;
     }
 
-    private int FindAfterRestart(long generation)
+    private GamepadInput FindAfterRestart(SdlGamepads sdl, long generation)
     {
         long deadline = Environment.TickCount64 + 10_000;
         do
         {
             EnsureActivationRequested(generation);
-            int index = PhysicalPad.Find();
-            if (index >= 0 && PhysicalPad.Read(index, out _))
-                return index;
+            if (GamepadInput.Find(sdl, only8BitDo: true) is { } input)
+                return input;
             wake.WaitOne(45);
         } while (Environment.TickCount64 < deadline);
         throw new InvalidOperationException("O 8BitDo não voltou em modo XInput após o reinício do receptor.");
@@ -235,7 +231,7 @@ internal sealed class Bridge : IDisposable
         target.SubmitReport();
     }
 
-    private void StopOutput(int index, bool releaseCloak = true)
+    private void StopOutput(GamepadInput? input, bool releaseCloak = true)
     {
         var target = virtualPad;
         virtualPad = null;
@@ -251,8 +247,8 @@ internal sealed class Bridge : IDisposable
                 bus?.Dispose();
                 bus = null;
                 Interlocked.Exchange(ref motors, 0);
-                if (target is not null && index >= 0 && PhysicalPad.IsPhysical(index))
-                    PhysicalPad.Vibrate(index, 0);
+                if (target is not null)
+                    input?.Vibrate(0);
             }
             finally
             {

@@ -1,31 +1,27 @@
-mrController 1.2
-Correção de LT e RT · 8BitDo Ultimate C 2.4G · Windows 11 x64
+mrController 1.3 · Windows 11 x64
 
-USO
+Abra pelo menu Iniciar ou pela pasta Documentos → mrController.
+Conecte um controle por USB ou Bluetooth e selecione Ativar correção.
+O aplicativo usa um controle por vez e salva os limites de LT e RT por modelo.
+Pressione um gatilho até o fim e ajuste Máximo físico ao valor Original.
 
-Abra o mrController pelo menu Iniciar ou por Documentos → mrController.
-Ligue o controle em modo XInput e selecione Ativar correção.
-Pressione cada gatilho até o fim e ajuste Máximo físico ao valor Original.
-Para um ajuste fino, use as setas do teclado no controle deslizante.
+Continuar em segundo plano ao fechar a janela mantém a correção após clicar
+no X. Use o ícone perto do relógio para abrir ou sair do mrController.
+Com a opção desmarcada, o X encerra o programa.
+Iniciar com o Windows abre o aplicativo ao entrar na sua conta.
 
-INICIALIZAÇÃO
+Compatibilidade: controles XInput USB e controles USB ou Bluetooth com
+mapeamento de gamepad no SDL e interface HID identificável pelo Windows.
+O Xbox 360 virtual repassa os comandos padrão. Giroscópio, touchpad,
+gatilhos adaptativos e acessórios sem mapeamento ficam fora desse padrão.
 
-Marque Iniciar com o Windows para abrir o aplicativo ao entrar na sua conta.
-O estado da correção e os limites de LT e RT são recuperados automaticamente.
-Desmarque a opção para parar de abrir com o Windows. Desative a correção
-ou feche o aplicativo para usar o controle físico diretamente.
+Se um jogo já aberto mostrar duas entradas de um controle genérico,
+encerre-o e abra de novo com a correção ativa. O 8BitDo tem reconexão USB
+automática para liberar essas entradas antigas.
 
-INSTALAÇÃO E REMOÇÃO
+Extraia o pacote inteiro e execute Instalar.cmd. Para remover o programa,
+use Desinstalar.cmd do pacote. Drivers oficiais, caso ainda precise instalar:
+ViGEmBus  https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0
+HidHide   https://github.com/nefarius/HidHide/releases/tag/v1.5.230.0
 
-Extraia o pacote inteiro antes de executar Instalar.cmd. Instale os drivers
-oficiais abaixo se ainda não estiverem presentes.
-
-ViGEmBus   https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0
-HidHide    https://github.com/nefarius/HidHide/releases/tag/v1.5.230.0
-
-Use Desinstalar.cmd da pasta extraída para remover o mrController.
-Mantenha os drivers caso outros aplicativos os utilizem. O ViGEmBus 1.22.0
-é a última versão publicada pelo fabricante.
-
-Código e versões
 https://github.com/arthur-klein/mrController
