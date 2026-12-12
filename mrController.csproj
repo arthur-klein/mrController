@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyTitle>mrController</AssemblyTitle>
+    <Product>mrController</Product>
+    <Description>Correção linear de LT e RT do 8BitDo Ultimate C 2.4G.</Description>
+    <Version>1.2.0</Version>
+    <ApplicationIcon>Assets\mrController.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
+    <Resource Include="Assets\mrController.ico" />
+    <Compile Remove="UsbHelper\**\*.cs" />
+  </ItemGroup>
+</Project>

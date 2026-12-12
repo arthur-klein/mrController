@@ -1,0 +1,31 @@
+mrController 1.2
+Correção de LT e RT · 8BitDo Ultimate C 2.4G · Windows 11 x64
+
+USO
+
+Abra o mrController pelo menu Iniciar ou por Documentos → mrController.
+Ligue o controle em modo XInput e selecione Ativar correção.
+Pressione cada gatilho até o fim e ajuste Máximo físico ao valor Original.
+Para um ajuste fino, use as setas do teclado no controle deslizante.
+
+INICIALIZAÇÃO
+
+Marque Iniciar com o Windows para abrir o aplicativo ao entrar na sua conta.
+O estado da correção e os limites de LT e RT são recuperados automaticamente.
+Desmarque a opção para parar de abrir com o Windows. Desative a correção
+ou feche o aplicativo para usar o controle físico diretamente.
+
+INSTALAÇÃO E REMOÇÃO
+
+Extraia o pacote inteiro antes de executar Instalar.cmd. Instale os drivers
+oficiais abaixo se ainda não estiverem presentes.
+
+ViGEmBus   https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0
+HidHide    https://github.com/nefarius/HidHide/releases/tag/v1.5.230.0
+
+Use Desinstalar.cmd da pasta extraída para remover o mrController.
+Mantenha os drivers caso outros aplicativos os utilizem. O ViGEmBus 1.22.0
+é a última versão publicada pelo fabricante.
+
+Código e versões
+https://github.com/arthur-klein/mrController
