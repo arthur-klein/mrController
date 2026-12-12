@@ -8,10 +8,13 @@ if (Test-Path -LiteralPath $folder) {
         throw 'Documentos\mrController aponta para outro local.'
     }
 }
-foreach ($process in (Get-Process -Name mrController -ErrorAction SilentlyContinue | Where-Object Path -eq $app)) {
-    if ($process.MainWindowHandle -ne [IntPtr]::Zero -and -not $process.CloseMainWindow()) {
+$running = @(Get-Process -Name mrController -ErrorAction SilentlyContinue | Where-Object Path -eq $app)
+foreach ($process in $running | Where-Object MainWindowHandle -ne ([IntPtr]::Zero)) {
+    if (-not $process.CloseMainWindow()) {
         throw 'Feche a janela do mrController antes de continuar.'
     }
+}
+foreach ($process in $running) {
     if (-not $process.WaitForExit(6000)) { throw 'O mrController ainda está em execução.' }
 }
 
@@ -36,7 +39,7 @@ $scheduler.Connect()
 $usbTask = $null
 try { $usbTask = $scheduler.GetFolder('\').GetTask($taskName) }
 catch {
-    if (([uint64]([long]$_.Exception.HResult -band 0xffffffff)) -ne 0x80070002L) { throw }
+    if (([long]$_.Exception.GetBaseException().HResult -band 0xffffffffL) -ne 0x80070002L) { throw }
 }
 if ($Remove) {
     if ($null -ne $usbTask -or (Test-Path -LiteralPath $protectedExe)) {
@@ -78,5 +81,5 @@ if ($EnableStartup) {
     New-Item -Path $run -Force | Out-Null
     Set-ItemProperty -LiteralPath $run -Name mrController -Value "`"$app`" --inicio"
 }
-Start-Process -FilePath $app -WorkingDirectory $folder
+Start-Process -FilePath $app -WorkingDirectory $folder -ArgumentList '--inicio'
 Write-Host "Instalado em $folder"

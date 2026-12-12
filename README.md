@@ -20,7 +20,7 @@ Compile a interface com o SDK do .NET 10 para Windows x64.
 dotnet publish mrController.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
 ```
 
-Para compilar o auxiliar USB com o .NET Framework incluído no Windows 11, execute na raiz do repositório:
+Para compilar o auxiliar USB com o .NET Framework incluído no Windows 11, use o seguinte comando na raiz do repositório.
 
 ```powershell
 New-Item -ItemType Directory -Force dist\Install | Out-Null

@@ -24,7 +24,7 @@ if (Test-Path -LiteralPath $directory) {
 if ($Remove) {
     try { $root.DeleteTask($taskName, 0) }
     catch {
-        if (([uint64]([long]$_.Exception.HResult -band 0xffffffff)) -ne 0x80070002L) { throw }
+        if (([long]$_.Exception.GetBaseException().HResult -band 0xffffffffL) -ne 0x80070002L) { throw }
     }
     if (Test-Path -LiteralPath $protectedExe) { Remove-Item -LiteralPath $protectedExe }
     exit 0
