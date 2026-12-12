@@ -18,6 +18,8 @@ public partial class MainWindow : Window
     private Reading? lastReading;
     private bool syncStartup;
     private bool syncLimits;
+    private bool syncControllers;
+    private IReadOnlyList<ControllerEntry>? shownControllers;
     private bool exiting;
     private string? calibrationKey;
     private readonly Forms.NotifyIcon tray;
@@ -95,8 +97,44 @@ public partial class MainWindow : Window
         save.Start();
     }
 
+    private void ControllerChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (syncControllers || ControllerPicker.SelectedItem is not ControllerEntry entry)
+            return;
+        settings = settings with { SelectedController = entry.Id.Length == 0 ? null : entry.Id };
+        bridge.Update(settings, toggle: true);
+        SaveSettings();
+        lastReading = null;
+    }
+
+    private void RefreshControllers()
+    {
+        var entries = bridge.Controllers;
+        if (ReferenceEquals(entries, shownControllers))
+            return;
+        shownControllers = entries;
+        var options = new List<ControllerEntry> { new("", "Automático") };
+        foreach (var group in entries.GroupBy(entry => entry.Name))
+        {
+            int number = 0;
+            foreach (var entry in group)
+                options.Add(group.Count() == 1 ? entry : entry with { Name = $"{entry.Name} · {++number}" });
+        }
+        string selected = settings.SelectedController ?? "";
+        if (!options.Any(entry => StringComparer.OrdinalIgnoreCase.Equals(entry.Id, selected)))
+            options.Add(new ControllerEntry(selected, "Controle selecionado indisponível"));
+        syncControllers = true;
+        try
+        {
+            ControllerPicker.ItemsSource = options;
+            ControllerPicker.SelectedItem = options.First(entry => StringComparer.OrdinalIgnoreCase.Equals(entry.Id, selected));
+        }
+        finally { syncControllers = false; }
+    }
+
     private void Refresh()
     {
+        RefreshControllers();
         var state = bridge.Current;
         if (state == lastReading)
             return;
@@ -127,12 +165,13 @@ public partial class MainWindow : Window
         else if (state.Restarting)
         {
             StatusTitle.Text = "Ativando correção…";
-            StatusDetail.Text = "O Windows precisa reconectar a porta USB do 8BitDo. Autorize se solicitado.";
+            StatusDetail.Text = "O Windows precisa reconectar a porta USB do controle. Autorize se solicitado.";
         }
         else if (!state.Connected)
         {
             StatusTitle.Text = "Aguardando um controle";
-            StatusDetail.Text = "Conecte um controle por USB ou Bluetooth.";
+            StatusDetail.Text = settings.SelectedController is null ? "Conecte um controle por USB ou Bluetooth."
+                : "Reconecte o controle selecionado ou escolha outro na lista.";
         }
         else
         {

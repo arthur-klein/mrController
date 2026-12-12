@@ -2,37 +2,56 @@ using System.Runtime.InteropServices;
 
 namespace MrController;
 
+internal sealed record ControllerEntry(string Id, string Name);
+
+internal sealed record ControllerCandidate(ControllerEntry Entry, Func<GamepadInput?> Open);
+
 internal abstract class GamepadInput : IDisposable
 {
     public abstract string Name { get; }
     public abstract string CalibrationKey { get; }
     public abstract string[] Paths { get; }
+    public string Id => Paths[0];
     public virtual bool RestartReceiver => false;
     public abstract bool Read(out PadReport report);
     public abstract void Vibrate(int speeds);
     public virtual void Dispose() { }
 
-    public static GamepadInput? Find(SdlGamepads sdl, bool only8BitDo = false)
+    public static ControllerCandidate[] List(SdlGamepads sdl)
     {
-        for (int index = 0; index < 4; index++)
+        var native = ListNative();
+        var nativeIds = native.Select(pad => pad.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var candidates = native.Select(pad =>
+            new ControllerCandidate(new ControllerEntry(pad.Id, pad.Name), () => pad));
+        return [.. candidates, .. sdl.List().Where(pad => !nativeIds.Contains(pad.Entry.Id))];
+    }
+
+    public static GamepadInput[] ListNative()
+    {
+        var slots = Enumerable.Range(0, 4).Select(index => (Index: index, Model: PhysicalPad.Identify(index)))
+            .Where(slot => slot.Model.Vendor != 0 && slot.Model.Product != 0)
+            .GroupBy(slot => slot.Model);
+        var devices = new List<GamepadInput>();
+        foreach (var group in slots)
         {
-            var (vendor, product) = PhysicalPad.Identify(index);
-            if (vendor == 0 || product == 0)
+            // A model ID alone cannot tell which of two identical controllers owns a slot.
+            // Leave those to the HID backend, where an instance path supplies the identity.
+            if (group.Count() != 1)
                 continue;
-            if (only8BitDo && (vendor != 0x2DC8 || product != 0x3106))
-                continue;
+            int index = group.Single().Index;
+            var (vendor, product) = group.Key;
             var paths = PhysicalPad.GetCloakPaths(vendor, product);
             if (paths.Length > 0 && PhysicalPad.Read(index, out _))
-                return new NativePad(index, vendor, product, paths);
+                devices.Add(new NativePad(index, vendor, product, paths));
         }
-        return only8BitDo ? null : sdl.Find();
+        return [.. devices];
     }
 
     private sealed class NativePad(int index, ushort vendor, ushort product, string[] paths) : GamepadInput
     {
         private long nextPresenceCheck;
         public override bool RestartReceiver => vendor == 0x2DC8 && product == 0x3106;
-        public override string Name => RestartReceiver ? "8BitDo Ultimate C 2.4G" : $"Controle XInput · {vendor:X4}:{product:X4}";
+        public override string Name => $"Controle XInput · {vendor:X4}:{product:X4}";
         public override string CalibrationKey => $"{vendor:X4}:{product:X4}";
         public override string[] Paths => paths;
         public override bool Read(out PadReport report)
@@ -61,7 +80,7 @@ internal sealed class SdlGamepads : IDisposable
     private bool initialized;
     private bool tried;
 
-    public GamepadInput? Find()
+    public ControllerCandidate[] List()
     {
         if (!tried)
         {
@@ -71,6 +90,8 @@ internal sealed class SdlGamepads : IDisposable
                 SDL_SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
                 SDL_SetHint("SDL_JOYSTICK_RAWINPUT", "0");
                 SDL_SetHint("SDL_JOYSTICK_WGI", "0");
+                // The native reader handles XInput. Let SDL fall back to paths it can identify individually.
+                SDL_SetHint("SDL_XINPUT_ENABLED", "0");
                 initialized = SDL_InitSubSystem(GamepadSubsystem);
                 if (initialized)
                     SDL_SetGamepadEventsEnabled(false);
@@ -78,12 +99,13 @@ internal sealed class SdlGamepads : IDisposable
             catch (DllNotFoundException) { }
         }
         if (!initialized)
-            return null;
+            return [];
 
         SDL_UpdateGamepads();
         IntPtr devices = SDL_GetGamepads(out int count);
         if (devices == IntPtr.Zero)
-            return null;
+            return [];
+        var candidates = new List<ControllerCandidate>();
         try
         {
             for (int i = 0; i < count; i++)
@@ -95,18 +117,20 @@ internal sealed class SdlGamepads : IDisposable
                 string[] paths = PhysicalPad.PathsForHid(path);
                 if (paths.Length == 0)
                     continue;
-                IntPtr pad = SDL_OpenGamepad(id);
-                if (pad == IntPtr.Zero)
-                    continue;
-                string name = Utf8(SDL_GetGamepadName(pad)) ?? "Controle HID";
-                var key = $"{SDL_GetGamepadVendor(pad):X4}:{SDL_GetGamepadProduct(pad):X4}";
+                string name = Utf8(SDL_GetGamepadNameForID(id)) ?? "Controle HID";
+                var key = $"{SDL_GetGamepadVendorForID(id):X4}:{SDL_GetGamepadProductForID(id):X4}";
                 if (key == "0000:0000")
                     key += ":" + name;
-                return new SdlPad(pad, name, key, paths);
+                if (!candidates.Any(candidate => StringComparer.OrdinalIgnoreCase.Equals(candidate.Entry.Id, paths[0])))
+                    candidates.Add(new ControllerCandidate(new ControllerEntry(paths[0], name), () =>
+                    {
+                        IntPtr pad = SDL_OpenGamepad(id);
+                        return pad == IntPtr.Zero ? null : new SdlPad(pad, name, key, paths);
+                    }));
             }
         }
         finally { SDL_free(devices); }
-        return null;
+        return [.. candidates];
     }
 
     public void Dispose()
@@ -188,11 +212,11 @@ internal sealed class SdlGamepads : IDisposable
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SDL_CloseGamepad(IntPtr gamepad);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr SDL_GetGamepadName(IntPtr gamepad);
+    private static extern IntPtr SDL_GetGamepadNameForID(uint id);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern ushort SDL_GetGamepadVendor(IntPtr gamepad);
+    private static extern ushort SDL_GetGamepadVendorForID(uint id);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-    private static extern ushort SDL_GetGamepadProduct(IntPtr gamepad);
+    private static extern ushort SDL_GetGamepadProductForID(uint id);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool SDL_GamepadConnected(IntPtr gamepad);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

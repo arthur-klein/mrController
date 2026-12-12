@@ -1,8 +1,11 @@
-mrController 1.3 · Windows 11 x64
+mrController 1.4 · Windows 11 x64
 
 Abra pelo menu Iniciar ou pela pasta Documentos → mrController.
-Conecte um controle por USB ou Bluetooth e selecione Ativar correção.
-O aplicativo usa um controle por vez e salva os limites de LT e RT por modelo.
+Conecte seus controles por USB ou Bluetooth. Escolha um na lista Controle
+e selecione Ativar correção. Os demais continuam disponíveis para os jogos.
+Automático escolhe o primeiro controle compatível disponível.
+Uma seleção manual é lembrada. Se o controle sair, o aplicativo aguarda.
+Os limites de LT e RT são salvos por modelo.
 Pressione um gatilho até o fim e ajuste Máximo físico ao valor Original.
 
 Continuar em segundo plano ao fechar a janela mantém a correção após clicar
@@ -15,9 +18,8 @@ mapeamento de gamepad no SDL e interface HID identificável pelo Windows.
 O Xbox 360 virtual repassa os comandos padrão. Giroscópio, touchpad,
 gatilhos adaptativos e acessórios sem mapeamento ficam fora desse padrão.
 
-Se um jogo já aberto mostrar duas entradas de um controle genérico,
-encerre-o e abra de novo com a correção ativa. O 8BitDo tem reconexão USB
-automática para liberar essas entradas antigas.
+Se um jogo já aberto mostrar duas entradas do controle selecionado,
+encerre-o e abra de novo com a correção ativa.
 
 Extraia o pacote inteiro e execute Instalar.cmd. Para remover o programa,
 use Desinstalar.cmd do pacote. Drivers oficiais, caso ainda precise instalar:

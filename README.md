@@ -6,11 +6,13 @@ O mrController corrige o alcance analógico de LT e RT no Windows 11 x64. Aceita
 
 1. Instale os drivers oficiais do [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) e do [HidHide](https://github.com/nefarius/HidHide/releases/tag/v1.5.230.0). Se o Windows solicitar uma reinicialização, conclua essa etapa.
 2. Abra [Releases](../../releases), baixe o ZIP para Windows 11 e extraia tudo. Execute **Instalar.cmd**. O programa fica em **Documentos → mrController** e também aparece no menu Iniciar.
-3. Conecte o controle, abra o mrController e selecione **Ativar correção**. Pressione um gatilho até o fim e ajuste **Máximo físico** ao valor exibido em **Original**. Se o valor oscilar no fim, use o menor valor sustentado.
+3. Conecte os controles, abra o mrController e escolha um deles na lista **Controle**. Selecione **Ativar correção**. Pressione um gatilho até o fim e ajuste **Máximo físico** ao valor exibido em **Original**. Se o valor oscilar no fim, use o menor valor sustentado.
 
 Marque **Iniciar com o Windows** para abrir o mrController ao entrar na sua conta. **Continuar em segundo plano ao fechar a janela** mantém a correção ativa ao clicar no X. Use o ícone perto do relógio para reabrir a janela ou selecionar **Sair**. Com a opção desmarcada, o X encerra o aplicativo.
 
-Ao desativar a correção ou sair do aplicativo, o controle físico volta a ficar disponível. A instalação registra um auxiliar que reconecta somente a porta USB do 8BitDo. Para outros modelos, jogos ou navegadores que já abriram o controle físico podem precisar ser reabertos depois da ativação. O app usa um controle por vez. Recursos como giroscópio, touchpad e gatilhos adaptativos ficam fora do padrão Xbox 360.
+O mrController corrige somente o controle escolhido. **Automático** usa o primeiro controle compatível disponível e mantém a conexão enquanto ele estiver ligado. Ao escolher um controle manualmente, a seleção é lembrada. Se ele for desconectado, a correção aguarda sua volta ou outra seleção.
+
+Ao desativar a correção ou sair do aplicativo, o controle físico volta a ficar disponível. Jogos ou navegadores que já abriram o controle físico podem precisar ser reabertos depois da ativação. A lista mostra os controles que o Windows e o SDL conseguem identificar individualmente. Recursos como giroscópio, touchpad e gatilhos adaptativos ficam fora do padrão Xbox 360.
 
 Para remover o aplicativo e seu auxiliar, execute **Desinstalar.cmd** da pasta extraída. Mantenha os drivers se outros programas os usarem.
 

@@ -41,7 +41,7 @@ if (Test-Path -LiteralPath $protectedExe) {
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mrController.Usb.exe') -Destination $protectedExe -Force
 
 $definition = $scheduler.NewTask(0)
-$definition.RegistrationInfo.Description = 'Reconecta a porta USB do 8BitDo Ultimate C a pedido do mrController.'
+$definition.RegistrationInfo.Description = 'Reconecta a porta USB do controle compatível a pedido do mrController.'
 $definition.Principal.UserId = $sid
 $definition.Principal.LogonType = 3
 $definition.Principal.RunLevel = 1

@@ -24,7 +24,7 @@ internal static class UsbRestart
         {
             using var process = Process.Start(start);
             if (process is null || !process.WaitForExit(20_000))
-                throw new InvalidOperationException("O Windows não terminou de reconectar a porta USB do 8BitDo.");
+                throw new InvalidOperationException("O Windows não terminou de reconectar a porta USB do controle.");
             CheckResult(process.ExitCode);
         }
         catch (Win32Exception error) when (error.NativeErrorCode == 1223)
@@ -71,6 +71,6 @@ internal static class UsbRestart
     {
         if (result != 0)
             throw new InvalidOperationException(
-                $"Falha ao reconectar a porta USB do 8BitDo (código {result}). Verifique o receptor e tente novamente.");
+                $"Falha ao reconectar a porta USB do controle (código {result}). Verifique a conexão e tente novamente.");
     }
 }

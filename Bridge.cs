@@ -24,15 +24,19 @@ internal sealed class Bridge : IDisposable
     private EventWaitHandle? stopGuard;
     private bool restorePending;
     private string[] protectedPaths = [];
+    private ControllerEntry[] controllers = [];
+    private readonly Func<SdlGamepads, ControllerCandidate[]> scanControllers;
 
-    public Bridge(Settings initial)
+    public Bridge(Settings initial, Func<SdlGamepads, ControllerCandidate[]>? scanControllers = null)
     {
         settings = initial;
+        this.scanControllers = scanControllers ?? GamepadInput.List;
         worker = new Thread(Poll) { IsBackground = true, Name = "Leitura do controle", Priority = ThreadPriority.AboveNormal };
         worker.Start();
     }
 
     public Reading Current => Volatile.Read(ref reading);
+    public IReadOnlyList<ControllerEntry> Controllers => Volatile.Read(ref controllers);
 
     public void Update(Settings value, bool toggle = false)
     {
@@ -49,6 +53,8 @@ internal sealed class Bridge : IDisposable
         GamepadInput? input = null;
         long lastTransition = -1000;
         long generation = -1;
+        long nextScan = 0;
+        ControllerCandidate[] candidates = [];
         string? fault = null;
         PadReport? lastSent = null;
         int lastMotors = 0;
@@ -61,10 +67,38 @@ internal sealed class Bridge : IDisposable
                 {
                     fault = null;
                     generation = seenGeneration;
+                    nextScan = 0;
                 }
                 var desired = Volatile.Read(ref settings);
                 long now = Environment.TickCount64;
-                input ??= GamepadInput.Find(sdl);
+                if (input is not null && desired.SelectedController is { } selected &&
+                    !StringComparer.OrdinalIgnoreCase.Equals(input.Id, selected))
+                {
+                    StopOutput(input);
+                    input.Dispose();
+                    input = null;
+                    lastSent = null;
+                    lastMotors = 0;
+                    lastTransition = now;
+                }
+
+                if (now >= nextScan)
+                {
+                    candidates = scanControllers(sdl);
+                    var entries = candidates.Select(candidate => candidate.Entry).ToList();
+                    if (input is not null && !entries.Any(entry => StringComparer.OrdinalIgnoreCase.Equals(entry.Id, input.Id)) &&
+                        input.Read(out _))
+                        entries.Add(new ControllerEntry(input.Id, input.Name));
+                    ControllerEntry[] snapshot = [.. entries.OrderBy(entry => entry.Name).ThenBy(entry => entry.Id)];
+                    if (!snapshot.SequenceEqual(controllers))
+                        Volatile.Write(ref controllers, snapshot);
+                    nextScan = now + 400;
+                }
+
+                input ??= (desired.SelectedController is null
+                    ? candidates.FirstOrDefault()
+                    : candidates.FirstOrDefault(candidate =>
+                        StringComparer.OrdinalIgnoreCase.Equals(candidate.Entry.Id, desired.SelectedController)))?.Open();
                 PadReport raw = default;
                 bool connected = input is not null && input.Read(out raw);
 
@@ -88,7 +122,7 @@ internal sealed class Bridge : IDisposable
                 {
                     try
                     {
-                        input = StartOutput(input!, sdl, raw, generation);
+                        input = StartOutput(input!, raw, generation);
                         if (!input.Read(out raw))
                             throw new InvalidOperationException("O controle se desconectou durante a ativação.");
                     }
@@ -151,7 +185,7 @@ internal sealed class Bridge : IDisposable
         }
     }
 
-    private GamepadInput StartOutput(GamepadInput input, SdlGamepads sdl, PadReport raw, long generation)
+    private GamepadInput StartOutput(GamepadInput input, PadReport raw, long generation)
     {
         string[] paths = input.Paths;
         if (paths.Any(path => !PhysicalPad.StackHasHidHide(path)))
@@ -181,7 +215,7 @@ internal sealed class Bridge : IDisposable
                 wake.WaitOne(45);
             }
             restart.GetAwaiter().GetResult();
-            input = FindAfterRestart(sdl, generation);
+            input = FindAfterRestart(input.Id, generation);
             string[] returned = input.Paths;
             if (!StringComparer.OrdinalIgnoreCase.Equals(returned[0], paths[0]))
                 throw new InvalidOperationException("O receptor mudou durante a ativação. Tente ativar novamente.");
@@ -199,17 +233,18 @@ internal sealed class Bridge : IDisposable
         return input;
     }
 
-    private GamepadInput FindAfterRestart(SdlGamepads sdl, long generation)
+    private GamepadInput FindAfterRestart(string instance, long generation)
     {
         long deadline = Environment.TickCount64 + 10_000;
         do
         {
             EnsureActivationRequested(generation);
-            if (GamepadInput.Find(sdl, only8BitDo: true) is { } input)
+            if (GamepadInput.ListNative().FirstOrDefault(pad =>
+                StringComparer.OrdinalIgnoreCase.Equals(pad.Id, instance)) is { } input)
                 return input;
             wake.WaitOne(45);
         } while (Environment.TickCount64 < deadline);
-        throw new InvalidOperationException("O 8BitDo não voltou em modo XInput após o reinício do receptor.");
+        throw new InvalidOperationException("O controle não voltou após a reconexão da porta USB.");
     }
 
     private void EnsureActivationRequested(long generation)

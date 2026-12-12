@@ -108,7 +108,12 @@ internal static class PhysicalPad
                 StackHasHidHide(parent))
                 paths.Add(parent);
         }
-        return physicalBus ? [.. paths] : [];
+        if (!physicalBus)
+            return [];
+        int usb = paths.FindIndex(path => path.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase));
+        if (usb > 0)
+            (paths[0], paths[usb]) = (paths[usb], paths[0]);
+        return [.. paths];
     }
 
     private static bool IsRealUsbDevice(string id) =>

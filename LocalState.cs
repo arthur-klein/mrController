@@ -7,8 +7,8 @@ namespace MrController;
 
 internal sealed record TriggerLimits(int Left = 255, int Right = 255);
 
-internal sealed record Settings(int LeftLimit = 255, int RightLimit = 164, bool Enabled = false,
-    bool KeepInTray = true, Dictionary<string, TriggerLimits>? OtherControllers = null)
+internal sealed record Settings(int LeftLimit = 255, int RightLimit = 255, bool Enabled = false,
+    bool KeepInTray = true, Dictionary<string, TriggerLimits>? OtherControllers = null, string? SelectedController = null)
 {
     internal const string OriginalController = "2DC8:3106";
 
